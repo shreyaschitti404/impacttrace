@@ -1,13 +1,87 @@
 
-def rank_root_cause_candidates(cluster, graph, top_n=3):
+import networkx as nx
+
+
+TEMPORAL_WEIGHT = 0.45
+DEPENDENCY_WEIGHT = 0.35
+FREQUENCY_WEIGHT = 0.20
+
+
+def identify_candidate_root_event(cluster):
     if not cluster:
+        return None
+
+    valid_incidents = [
+        incident
+        for incident in cluster
+        if incident.get("timestamp") is not None
+    ]
+
+    if not valid_incidents:
+        return None
+
+    return min(
+        valid_incidents,
+        key=lambda incident: incident["timestamp"]
+    )
+
+
+def calculate_temporal_score(first_timestamp, earliest_time, time_range):
+    if time_range <= 0:
+        return 1.0
+
+    elapsed = (
+        first_timestamp - earliest_time
+    ).total_seconds()
+
+    return max(
+        0.0,
+        min(1.0, 1.0 - elapsed / time_range)
+    )
+
+
+def calculate_dependency_score(service, graph, max_downstream):
+    if service not in graph or max_downstream <= 0:
+        return 0.0, 0
+
+    downstream_count = len(
+        nx.descendants(graph, service)
+    )
+
+    dependency_score = (
+        downstream_count / max_downstream
+    )
+
+    return min(1.0, dependency_score), downstream_count
+
+
+def calculate_frequency_score(event_count, max_event_count):
+    if max_event_count <= 0:
+        return 0.0
+
+    return min(
+        1.0,
+        event_count / max_event_count
+    )
+
+
+def rank_root_cause_candidates(cluster, graph, top_n=3):
+    if not cluster or top_n <= 0:
         return []
 
-    candidates = []
+    valid_incidents = [
+        incident
+        for incident in cluster
+        if incident.get("service")
+        and incident.get("timestamp") is not None
+    ]
+
+    if not valid_incidents:
+        return []
 
     timestamps = [
         incident["timestamp"]
-        for incident in cluster
+        for incident in valid_incidents
     ]
 
     earliest_time = min(timestamps)
@@ -19,87 +93,167 @@ def rank_root_cause_candidates(cluster, graph, top_n=3):
 
     max_downstream = max(
         (
-            len(__import__("networkx").descendants(graph, service))
+            len(nx.descendants(graph, service))
             for service in graph.nodes
         ),
         default=0
     )
 
-    for incident in cluster:
+    service_counts = {}
+
+    for incident in valid_incidents:
         service = incident["service"]
-        timestamp = incident["timestamp"]
 
-        # Earlier events receive a higher temporal score
-        if time_range == 0:
-            temporal_score = 1.0
-        else:
-            elapsed = (
-                timestamp - earliest_time
-            ).total_seconds()
+        if service not in service_counts:
+            service_counts[service] = {
+                "count": 0,
+                "messages": [],
+                "timestamps": []
+            }
 
-            temporal_score = 1 - (
-                elapsed / time_range
+        service_counts[service]["count"] += 1
+
+        if incident.get("message"):
+            service_counts[service]["messages"].append(
+                incident["message"]
             )
 
-        # Upstream services with more downstream dependencies
-        # receive a higher dependency score
-        if service in graph and max_downstream > 0:
-            downstream_count = len(
-                __import__("networkx").descendants(
-                    graph,
-                    service
-                )
-            )
+        service_counts[service]["timestamps"].append(
+            incident["timestamp"]
+        )
 
-            dependency_score = (
-                downstream_count / max_downstream
-            )
-        else:
-            dependency_score = 0.0
+    max_event_count = max(
+        data["count"]
+        for data in service_counts.values()
+    )
 
-        # Weighted heuristic score
+    candidates = []
+
+    for service, data in service_counts.items():
+
+        first_timestamp = min(data["timestamps"])
+
+        # Temporal score
+        temporal_score = calculate_temporal_score(
+            first_timestamp,
+            earliest_time,
+            time_range
+        )
+
+        # Dependency score
+        dependency_score, downstream_count = (
+            calculate_dependency_score(
+                service,
+                graph,
+                max_downstream
+            )
+        )
+
+        # Frequency score
+        frequency_score = calculate_frequency_score(
+            data["count"],
+            max_event_count
+        )
+
+        # Combined candidate score
         score = (
-            0.6 * temporal_score
-            + 0.4 * dependency_score
+            TEMPORAL_WEIGHT * temporal_score
+            + DEPENDENCY_WEIGHT * dependency_score
+            + FREQUENCY_WEIGHT * frequency_score
         )
 
         reasons = []
 
         if temporal_score >= 0.8:
-            reasons.append("Occurred early in the incident cluster")
+            reasons.append(
+                "Service reported errors near the beginning "
+                "of the incident cluster"
+            )
 
-        if dependency_score > 0:
-            reasons.append("Has downstream service dependencies")
+        elif temporal_score >= 0.5:
+            reasons.append(
+                "Service reported errors relatively early "
+                "in the incident cluster"
+            )
+
+        if downstream_count > 0:
+            reasons.append(
+                f"Service has {downstream_count} downstream "
+                "dependent service(s)"
+            )
+
+        if frequency_score >= 0.8:
+            reasons.append(
+                "Service has a high relative error frequency "
+                "within this cluster"
+            )
+
+        reasons.append(
+            f"{data['count']} error event(s) were reported "
+            "by this service"
+        )
 
         candidates.append({
             "service": service,
-            "message": incident["message"],
-            "timestamp": timestamp.isoformat(),
-            "temporal_score": round(temporal_score, 3),
-            "dependency_score": round(dependency_score, 3),
-            "candidate_score": round(score, 3),
+            "message": (
+                data["messages"][0]
+                if data["messages"]
+                else "No incident message available"
+            ),
+            "timestamp": first_timestamp.isoformat(),
+            "event_count": data["count"],
+
+            "temporal_score": round(
+                temporal_score, 3
+            ),
+
+            "dependency_score": round(
+                dependency_score, 3
+            ),
+
+            "frequency_score": round(
+                frequency_score, 3
+            ),
+
+            "candidate_score": round(
+                score, 3
+            ),
+
+            "score_explanation": {
+                "temporal_weight": TEMPORAL_WEIGHT,
+                "dependency_weight": DEPENDENCY_WEIGHT,
+                "frequency_weight": FREQUENCY_WEIGHT,
+
+                "temporal_contribution": round(
+                    TEMPORAL_WEIGHT * temporal_score, 3
+                ),
+
+                "dependency_contribution": round(
+                    DEPENDENCY_WEIGHT * dependency_score, 3
+                ),
+
+                "frequency_contribution": round(
+                    FREQUENCY_WEIGHT * frequency_score, 3
+                )
+            },
+
+            "downstream_service_count": downstream_count,
             "reasons": reasons
         })
 
-    # Rank candidates from highest to lowest score
     candidates.sort(
-        key=lambda candidate: candidate["candidate_score"],
+        key=lambda candidate: (
+            candidate["candidate_score"],
+            candidate["temporal_score"],
+            candidate["dependency_score"]
+        ),
         reverse=True
     )
 
-    for rank, candidate in enumerate(candidates, start=1):
+    for rank, candidate in enumerate(
+        candidates,
+        start=1
+    ):
         candidate["rank"] = rank
 
     return candidates[:top_n]
-
-
-def identify_candidate_root_event(cluster):
-    if not cluster:
-        return None
-
-    earliest_incident = min(
-        cluster,
-        key=lambda incident: incident["timestamp"]
-    )
-
-    return earliest_incident

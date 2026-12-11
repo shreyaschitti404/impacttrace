@@ -1,3 +1,4 @@
+
 import ServiceGraph from "./ServiceGraph";
 import { useEffect, useState } from "react";
 import "./App.css";
@@ -35,6 +36,57 @@ function Icon({ name }) {
   );
 }
 
+function severityClass(severity) {
+  return `severity-badge severity-${(severity || "unknown").toLowerCase()}`;
+}
+
+function getOverallSeverity(reports) {
+  const severityOrder = {
+    Low: 1,
+    Medium: 2,
+    High: 3,
+    Critical: 4,
+  };
+
+  if (!reports || reports.length === 0) return "Low";
+
+  return reports.reduce((highest, report) => {
+    const current = report.severity || "Low";
+
+    return (severityOrder[current] || 0) >
+      (severityOrder[highest] || 0)
+      ? current
+      : highest;
+  }, "Low");
+}
+
+function getReportSeverity(report) {
+  return report?.analysis_result?.overall_severity ||
+    getOverallSeverity(report?.analysis_result?.incident_reports || []);
+}
+
+function getReportServices(report) {
+  const reports = report?.analysis_result?.incident_reports || [];
+
+  return [
+    ...new Set(
+      reports.flatMap((item) => item.services || [])
+    )
+  ];
+}
+
+function getReportRoots(report) {
+  const reports = report?.analysis_result?.incident_reports || [];
+
+  return [
+    ...new Set(
+      reports
+        .map((item) => item.candidate_root_service)
+        .filter(Boolean)
+    )
+  ];
+}
+
 function App() {
   const [file, setFile] = useState(null);
   const [result, setResult] = useState(null);
@@ -43,11 +95,31 @@ function App() {
   const [dragging, setDragging] = useState(false);
 
   const [history, setHistory] = useState([]);
+  const [severityFilter, setSeverityFilter] = useState("All");
   const [historyLoading, setHistoryLoading] = useState(true);
   const [historyError, setHistoryError] = useState("");
 
   const [selectedReport, setSelectedReport] = useState(null);
   const [reportLoading, setReportLoading] = useState(false);
+
+  const [compareFirst, setCompareFirst] = useState("");
+  const [compareSecond, setCompareSecond] = useState("");
+  const [comparison, setComparison] = useState(null);
+  const [comparisonLoading, setComparisonLoading] = useState(false);
+  const [comparisonError, setComparisonError] = useState("");
+
+  function formatTime(value) {
+    if (!value) return "Not available";
+
+    const date = new Date(value);
+
+    if (Number.isNaN(date.getTime())) return value;
+
+    return date.toLocaleString([], {
+      dateStyle: "medium",
+      timeStyle: "medium",
+    });
+  }
 
   function exportReport() {
     if (!result) {
@@ -67,9 +139,7 @@ function App() {
           analysis_result: result,
         };
 
-    const jsonString = JSON.stringify(exportData, null, 2);
-
-    const blob = new Blob([jsonString], {
+    const blob = new Blob([JSON.stringify(exportData, null, 2)], {
       type: "application/json",
     });
 
@@ -146,10 +216,6 @@ function App() {
     setError("");
   }
 
-  useEffect(() => {
-    loadHistory();
-  }, []);
-
   async function analyzeIncidents() {
     if (!file) {
       setError("Select a CSV log file before starting analysis.");
@@ -185,20 +251,93 @@ function App() {
     }
   }
 
+  async function compareReports() {
+    if (!compareFirst || !compareSecond) {
+      setComparisonError("Select two investigations to compare.");
+      return;
+    }
+
+    if (compareFirst === compareSecond) {
+      setComparisonError("Select two different investigations.");
+      return;
+    }
+
+    setComparisonLoading(true);
+    setComparisonError("");
+    setComparison(null);
+
+    try {
+      const [responseA, responseB] = await Promise.all([
+        fetch(`http://127.0.0.1:8000/history/${compareFirst}`),
+        fetch(`http://127.0.0.1:8000/history/${compareSecond}`)
+      ]);
+
+      const [reportA, reportB] = await Promise.all([
+        responseA.json(),
+        responseB.json()
+      ]);
+
+      if (!responseA.ok) {
+        throw new Error(reportA.detail || "Unable to load first report.");
+      }
+
+      if (!responseB.ok) {
+        throw new Error(reportB.detail || "Unable to load second report.");
+      }
+
+      const resultA = reportA.analysis_result || {};
+      const resultB = reportB.analysis_result || {};
+
+      const severityA = getReportSeverity(reportA);
+      const severityB = getReportSeverity(reportB);
+
+      const servicesA = getReportServices(reportA);
+      const servicesB = getReportServices(reportB);
+
+      const rootsA = getReportRoots(reportA);
+      const rootsB = getReportRoots(reportB);
+
+      setComparison({
+        first: {
+          id: reportA.id,
+          filename: reportA.filename,
+          created_at: reportA.created_at,
+          total_incidents: resultA.total_incidents ?? 0,
+          total_errors: resultA.total_errors ?? 0,
+          total_clusters: resultA.total_clusters ?? 0,
+          severity: severityA,
+          root_causes: rootsA,
+          affected_services: servicesA
+        },
+        second: {
+          id: reportB.id,
+          filename: reportB.filename,
+          created_at: reportB.created_at,
+          total_incidents: resultB.total_incidents ?? 0,
+          total_errors: resultB.total_errors ?? 0,
+          total_clusters: resultB.total_clusters ?? 0,
+          severity: severityB,
+          root_causes: rootsB,
+          affected_services: servicesB
+        }
+      });
+    } catch (err) {
+      setComparisonError(err.message || "Unable to compare investigations.");
+    } finally {
+      setComparisonLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    loadHistory();
+  }, []);
+
   const reports = result?.incident_reports || [];
 
-  const formatTime = (value) => {
-    if (!value) return "Not available";
-
-    const date = new Date(value);
-
-    if (Number.isNaN(date.getTime())) return value;
-
-    return date.toLocaleString([], {
-      dateStyle: "medium",
-      timeStyle: "medium",
-    });
-  };
+  const filteredHistory = history.filter((item) => {
+    if (severityFilter === "All") return true;
+    return item.severity === severityFilter;
+  });
 
   return (
     <div className="app-shell">
@@ -234,6 +373,16 @@ function App() {
           <a className="nav-item" href="#root-cause">
             <Icon name="analysis" />
             <span>Root Cause Analysis</span>
+          </a>
+
+          <a className="nav-item" href="#history">
+            <Icon name="clock" />
+            <span>Analysis History</span>
+          </a>
+
+          <a className="nav-item" href="#comparison">
+            <Icon name="analysis" />
+            <span>Compare Reports</span>
           </a>
         </nav>
 
@@ -290,9 +439,7 @@ function App() {
               </p>
 
               {selectedReport && (
-                <p>
-                  Saved at {formatTime(selectedReport.created_at)}
-                </p>
+                <p>Saved at {formatTime(selectedReport.created_at)}</p>
               )}
             </div>
 
@@ -446,7 +593,7 @@ function App() {
               <div className="empty-illustration">
                 <Icon name="analysis" />
               </div>
-              <h3>Ready for your first investigation</h3>
+              <h3>Ready for your next investigation</h3>
               <p>
                 Upload an incident log to view error clusters, candidate
                 root events, and potential downstream impact.
@@ -470,6 +617,11 @@ function App() {
                       ? "Complete report retrieved from the database."
                       : "Overview of the uploaded log dataset."}
                   </p>
+                  <div style={{ marginTop: "12px" }}>
+                    <span className={severityClass(getOverallSeverity(reports))}>
+                      Overall severity: {getOverallSeverity(reports)}
+                    </span>
+                  </div>
                 </div>
 
                 <div className="results-badge">
@@ -477,13 +629,9 @@ function App() {
                   Analysis complete
                 </div>
 
-  <button
-    className="history-refresh-button"
-    onClick={exportReport}
-  >
-    Export Report ↓
-  </button>
-
+                <button className="history-refresh-button" onClick={exportReport}>
+                  Export Report ↓
+                </button>
               </section>
 
               <section className="stats-grid">
@@ -543,11 +691,27 @@ function App() {
                       <h3>Incident Cluster {index + 1}</h3>
                     </div>
 
-                    <span className="investigation-badge">
-                      <span className="status-dot amber-dot" />
-                      Under investigation
-                    </span>
+                    <div style={{ display: "flex", gap: "10px", alignItems: "center", flexWrap: "wrap" }}>
+                      <span className={severityClass(report.severity)}>
+                        {report.severity || "Unknown"} Severity
+                      </span>
+                      <span className="investigation-badge">
+                        <span className="status-dot amber-dot" />
+                        Under investigation
+                      </span>
+                    </div>
                   </div>
+
+                  {report.severity_reasons?.length > 0 && (
+                    <div className="severity-reasons">
+                      <strong>Severity rationale</strong>
+                      <div>
+                        {report.severity_reasons.map((reason, reasonIndex) => (
+                          <span key={reasonIndex}>{reason}</span>
+                        ))}
+                      </div>
+                    </div>
+                  )}
 
                   <div className="incident-summary-grid">
                     <div className="summary-item">
@@ -656,11 +820,7 @@ function App() {
                     </section>
                   </div>
 
-                  <section
-                    className="analysis-card"
-                    style={{ marginBottom: "24px" }}
-                    id="root-cause-ranking"
-                  >
+                  <section className="analysis-card" style={{ marginBottom: "24px" }}>
                     <div className="card-heading">
                       <div className="card-title-icon red">
                         <Icon name="analysis" />
@@ -749,6 +909,20 @@ function App() {
                               </span>
                             </div>
 
+                            {candidate.score_explanation && (
+                              <div className="score-explanation">
+                                <strong>Weighted score breakdown</strong>
+                                <span>
+                                  Temporal contribution:{" "}
+                                  {(candidate.score_explanation.temporal_contribution * 100).toFixed(1)}%
+                                </span>
+                                <span>
+                                  Dependency contribution:{" "}
+                                  {(candidate.score_explanation.dependency_contribution * 100).toFixed(1)}%
+                                </span>
+                              </div>
+                            )}
+
                             {(candidate.reasons || []).length > 0 ? (
                               <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
                                 {candidate.reasons.map((reason, reasonIndex) => (
@@ -778,7 +952,6 @@ function App() {
                     ) : (
                       <div className="no-impact">
                         No ranked candidates are available in this report.
-                        Run a new analysis to generate candidate rankings.
                       </div>
                     )}
 
@@ -894,6 +1067,25 @@ function App() {
               </button>
             </div>
 
+            <div className="history-filter">
+              <label htmlFor="severity-filter">Filter by severity</label>
+              <select
+                id="severity-filter"
+                value={severityFilter}
+                onChange={(event) => setSeverityFilter(event.target.value)}
+              >
+                <option value="All">All severities</option>
+                <option value="Critical">Critical</option>
+                <option value="High">High</option>
+                <option value="Medium">Medium</option>
+                <option value="Low">Low</option>
+              </select>
+
+              <span className="history-filter-count">
+                Showing {filteredHistory.length} of {history.length} analyses
+              </span>
+            </div>
+
             {historyError && (
               <div className="error-banner">
                 <Icon name="alert" />
@@ -910,6 +1102,10 @@ function App() {
               <div className="history-message">
                 No saved analyses found. Upload a CSV and run an investigation to create one.
               </div>
+            ) : filteredHistory.length === 0 ? (
+              <div className="history-message">
+                No saved analyses match the selected severity.
+              </div>
             ) : (
               <div className="history-table-wrap">
                 <div className="history-table-header">
@@ -917,10 +1113,11 @@ function App() {
                   <span>Events</span>
                   <span>Errors</span>
                   <span>Clusters</span>
+                  <span>Severity</span>
                   <span>Saved at</span>
                 </div>
 
-                {history.map((item) => (
+                {filteredHistory.map((item) => (
                   <div
                     className="history-table-row"
                     key={item.id}
@@ -935,16 +1132,184 @@ function App() {
                     <span>{item.total_incidents}</span>
                     <span className="history-error-count">{item.total_errors}</span>
                     <span>{item.total_clusters}</span>
+                    <span>
+                      <span className={severityClass(item.severity)}>
+                        {item.severity || "Unknown"}
+                      </span>
+                    </span>
                     <span className="history-date">{formatTime(item.created_at)}</span>
                   </div>
                 ))}
               </div>
             )}
+          </section>
 
-            {reportLoading && (
-              <div className="history-message">
-                <span className="spinner" />
-                Loading saved report...
+          <section className="analysis-card" id="comparison" style={{ marginTop: "24px" }}>
+            <div className="card-heading">
+              <div className="card-title-icon cyan">
+                <Icon name="analysis" />
+              </div>
+              <div>
+                <h4>Compare Investigations</h4>
+                <p>
+                  Compare historical incident counts, severity, root causes,
+                  and affected services across two saved reports.
+                </p>
+              </div>
+            </div>
+
+            <div
+              style={{
+                display: "grid",
+                gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))",
+                gap: "12px",
+                marginTop: "16px"
+              }}
+            >
+              <select
+                value={compareFirst}
+                onChange={(event) => setCompareFirst(event.target.value)}
+              >
+                <option value="">Select first investigation</option>
+                {history.map((item) => (
+                  <option key={item.id} value={item.id}>
+                    #{item.id} - {item.filename}
+                  </option>
+                ))}
+              </select>
+
+              <select
+                value={compareSecond}
+                onChange={(event) => setCompareSecond(event.target.value)}
+              >
+                <option value="">Select second investigation</option>
+                {history.map((item) => (
+                  <option key={item.id} value={item.id}>
+                    #{item.id} - {item.filename}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <button
+              className="primary-button"
+              style={{ marginTop: "16px" }}
+              onClick={compareReports}
+              disabled={comparisonLoading}
+            >
+              {comparisonLoading ? "Comparing..." : "Compare Reports"}
+            </button>
+
+            {comparisonError && (
+              <div className="error-banner" style={{ marginTop: "16px" }}>
+                <Icon name="alert" />
+                {comparisonError}
+              </div>
+            )}
+
+            {comparison && (
+              <div style={{ marginTop: "24px" }}>
+                <h4>Comparison Results</h4>
+
+                <div
+                  style={{
+                    display: "grid",
+                    gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))",
+                    gap: "16px"
+                  }}
+                >
+                  {[comparison.first, comparison.second].map((report) => (
+                    <div
+                      key={report.id}
+                      style={{
+                        background: "#111827",
+                        border: "1px solid #334155",
+                        borderRadius: "12px",
+                        padding: "18px"
+                      }}
+                    >
+                      <h4>Investigation #{report.id}</h4>
+
+                      <p style={{ color: "#94a3b8", fontSize: "12px" }}>
+                        {report.filename}
+                      </p>
+
+                      <span className={severityClass(report.severity)}>
+                        Severity: {report.severity}
+                      </span>
+
+                      <div style={{ marginTop: "16px", display: "grid", gap: "10px" }}>
+                        <div>Total events: <strong>{report.total_incidents}</strong></div>
+                        <div>Error events: <strong>{report.total_errors}</strong></div>
+                        <div>Error clusters: <strong>{report.total_clusters}</strong></div>
+                      </div>
+
+                      <div style={{ marginTop: "18px" }}>
+                        <strong>Root cause candidates</strong>
+
+                        {report.root_causes.length > 0 ? (
+                          report.root_causes.map((service) => (
+                            <div key={service} style={{ marginTop: "8px" }}>
+                              {service}
+                            </div>
+                          ))
+                        ) : (
+                          <p style={{ color: "#64748b" }}>No candidates available</p>
+                        )}
+                      </div>
+
+                      <div style={{ marginTop: "18px" }}>
+                        <strong>Affected services</strong>
+
+                        {report.affected_services.length > 0 ? (
+                          report.affected_services.map((service) => (
+                            <div key={service} style={{ marginTop: "8px" }}>
+                              {service}
+                            </div>
+                          ))
+                        ) : (
+                          <p style={{ color: "#64748b" }}>No services recorded</p>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                <div
+                  style={{
+                    marginTop: "16px",
+                    padding: "16px",
+                    background: "#172033",
+                    borderRadius: "10px"
+                  }}
+                >
+                  <strong>Changes between reports</strong>
+
+                  <p>
+                    Event count change:{" "}
+                    {comparison.second.total_incidents -
+                      comparison.first.total_incidents}
+                  </p>
+
+                  <p>
+                    Error count change:{" "}
+                    {comparison.second.total_errors -
+                      comparison.first.total_errors}
+                  </p>
+
+                  <p>
+                    Cluster count change:{" "}
+                    {comparison.second.total_clusters -
+                      comparison.first.total_clusters}
+                  </p>
+
+                  <p>
+                    Severity changed:{" "}
+                    {comparison.first.severity !== comparison.second.severity
+                      ? `${comparison.first.severity} → ${comparison.second.severity}`
+                      : "No change"}
+                  </p>
+                </div>
               </div>
             )}
           </section>

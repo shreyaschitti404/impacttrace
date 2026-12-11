@@ -10,13 +10,14 @@ import tempfile
 import shutil
 import os
 import pandas as pd
+import traceback
 from datetime import datetime
 
 
 app = FastAPI(
     title="ImpactTrace API",
-    description="Incident correlation and impact analysis platform",
-    version="1.0.0"
+    description="Incident correlation, root cause analysis, severity intelligence and impact tracking platform",
+    version="2.0.0"
 )
 
 
@@ -32,11 +33,94 @@ app.add_middleware(
 )
 
 
+SEVERITY_ORDER = {
+    "Low": 1,
+    "Medium": 2,
+    "High": 3,
+    "Critical": 4
+}
+
+
+def get_report_severity(analysis_result):
+    reports = analysis_result.get("incident_reports", [])
+
+    highest_severity = "Low"
+
+    for report in reports:
+        severity = report.get("severity", "Low")
+
+        if SEVERITY_ORDER.get(severity, 0) > SEVERITY_ORDER.get(
+            highest_severity, 0
+        ):
+            highest_severity = severity
+
+    return highest_severity
+
+
+def get_severity_distribution(analysis_result):
+    distribution = {
+        "Critical": 0,
+        "High": 0,
+        "Medium": 0,
+        "Low": 0
+    }
+
+    reports = analysis_result.get("incident_reports", [])
+
+    for report in reports:
+        severity = report.get("severity", "Low")
+
+        if severity in distribution:
+            distribution[severity] += 1
+
+    return distribution
+
+
+def get_analysis_summary(record):
+    result = record.analysis_result or {}
+
+    return {
+        "id": record.id,
+        "filename": record.filename,
+        "total_incidents": record.total_incidents,
+        "total_errors": record.total_errors,
+        "total_clusters": record.total_clusters,
+        "severity": get_report_severity(result),
+        "severity_distribution": get_severity_distribution(result),
+        "created_at": record.created_at.isoformat()
+    }
+
+
+def get_analysis_record(db, analysis_id):
+    record = (
+        db.query(IncidentAnalysis)
+        .filter(IncidentAnalysis.id == analysis_id)
+        .first()
+    )
+
+    if record is None:
+        raise HTTPException(
+            status_code=404,
+            detail=f"Analysis report with ID {analysis_id} was not found."
+        )
+
+    return record
+
+
 @app.get("/")
 def home():
     return {
         "message": "ImpactTrace API is running",
-        "status": "operational"
+        "status": "operational",
+        "version": "2.0.0",
+        "features": [
+            "Incident correlation",
+            "Root cause analysis",
+            "Severity intelligence",
+            "Service dependency analysis",
+            "Historical analysis",
+            "Analysis comparison"
+        ]
     }
 
 
@@ -58,7 +142,6 @@ def analyze_incidents(file: UploadFile = File(...)):
             temp_path = temp_file.name
             shutil.copyfileobj(file.file, temp_file)
 
-        # Validate CSV
         try:
             df = pd.read_csv(temp_path)
 
@@ -98,10 +181,18 @@ def analyze_incidents(file: UploadFile = File(...)):
                 detail="The uploaded CSV contains no incident records."
             )
 
-        # Run analysis
+        print("\n========== IMPACTTRACE ANALYSIS START ==========")
+
         result = run_analysis(temp_path)
 
-        # Calculate summary counts
+        print("Analysis pipeline completed.")
+
+        if not isinstance(result, dict):
+            raise HTTPException(
+                status_code=500,
+                detail="Analysis engine returned an invalid result."
+            )
+
         total_incidents = len(df)
 
         total_errors = int(
@@ -114,7 +205,6 @@ def analyze_incidents(file: UploadFile = File(...)):
 
         total_clusters = result.get("total_clusters", 0)
 
-        # Save analysis to PostgreSQL
         db = SessionLocal()
 
         try:
@@ -129,17 +219,27 @@ def analyze_incidents(file: UploadFile = File(...)):
 
             db.add(analysis_record)
             db.commit()
+            db.refresh(analysis_record)
 
-        except Exception as error:
+            print(
+                f"Analysis saved successfully. ID: {analysis_record.id}"
+            )
+
+        except Exception:
             db.rollback()
+
+            print("\n========== DATABASE ERROR ==========")
+            traceback.print_exc()
 
             raise HTTPException(
                 status_code=500,
-                detail=f"Database saving failed: {str(error)}"
+                detail="Database saving failed. Check backend traceback."
             )
 
         finally:
             db.close()
+
+        print("========== IMPACTTRACE ANALYSIS END ==========\n")
 
         return result
 
@@ -147,9 +247,13 @@ def analyze_incidents(file: UploadFile = File(...)):
         raise
 
     except Exception as error:
+        print("\n========== ANALYSIS FAILURE TRACEBACK ==========")
+        traceback.print_exc()
+        print("========== END TRACEBACK ==========\n")
+
         raise HTTPException(
             status_code=500,
-            detail=str(error)
+            detail=f"Analysis failed: {str(error)}"
         )
 
     finally:
@@ -157,7 +261,6 @@ def analyze_incidents(file: UploadFile = File(...)):
             os.remove(temp_path)
 
 
-# Retrieve previous analysis records
 @app.get("/history")
 def get_analysis_history():
     db = SessionLocal()
@@ -169,68 +272,132 @@ def get_analysis_history():
             .all()
         )
 
-        history = []
-
-        for record in records:
-            history.append({
-                "id": record.id,
-                "filename": record.filename,
-                "total_incidents": record.total_incidents,
-                "total_errors": record.total_errors,
-                "total_clusters": record.total_clusters,
-                "created_at": record.created_at.isoformat()
-            })
+        history = [
+            get_analysis_summary(record)
+            for record in records
+        ]
 
         return {
             "total_analyses": len(history),
             "history": history
         }
 
-    except Exception as error:
+    except Exception:
+        traceback.print_exc()
+
         raise HTTPException(
             status_code=500,
-            detail=f"Failed to retrieve analysis history: {str(error)}"
+            detail="Failed to retrieve analysis history."
         )
 
     finally:
         db.close()
 
 
-# Retrieve a complete saved analysis by ID
 @app.get("/history/{analysis_id}")
 def get_analysis_report(analysis_id: int):
     db = SessionLocal()
 
     try:
-        record = (
-            db.query(IncidentAnalysis)
-            .filter(IncidentAnalysis.id == analysis_id)
-            .first()
+        record = get_analysis_record(db, analysis_id)
+
+        report = get_analysis_summary(record)
+
+        report["analysis_result"] = record.analysis_result
+
+        return report
+
+    except HTTPException:
+        raise
+
+    except Exception:
+        traceback.print_exc()
+
+        raise HTTPException(
+            status_code=500,
+            detail="Failed to retrieve analysis report."
         )
 
-        if record is None:
-            raise HTTPException(
-                status_code=404,
-                detail=f"Analysis report with ID {analysis_id} was not found."
+    finally:
+        db.close()
+
+
+@app.get("/history/compare/{first_id}/{second_id}")
+def compare_analysis_reports(first_id: int, second_id: int):
+    db = SessionLocal()
+
+    try:
+        first_record = get_analysis_record(db, first_id)
+        second_record = get_analysis_record(db, second_id)
+
+        first_summary = get_analysis_summary(first_record)
+        second_summary = get_analysis_summary(second_record)
+
+        incident_difference = (
+            second_record.total_incidents -
+            first_record.total_incidents
+        )
+
+        error_difference = (
+            second_record.total_errors -
+            first_record.total_errors
+        )
+
+        cluster_difference = (
+            second_record.total_clusters -
+            first_record.total_clusters
+        )
+
+        severity_difference = {}
+
+        first_distribution = first_summary["severity_distribution"]
+        second_distribution = second_summary["severity_distribution"]
+
+        for severity in SEVERITY_ORDER:
+            severity_difference[severity] = (
+                second_distribution[severity] -
+                first_distribution[severity]
             )
 
         return {
-            "id": record.id,
-            "filename": record.filename,
-            "total_incidents": record.total_incidents,
-            "total_errors": record.total_errors,
-            "total_clusters": record.total_clusters,
-            "created_at": record.created_at.isoformat(),
-            "analysis_result": record.analysis_result
+            "comparison": {
+                "older_analysis": first_summary,
+                "newer_analysis": second_summary
+            },
+            "changes": {
+                "total_incidents": incident_difference,
+                "total_errors": error_difference,
+                "total_clusters": cluster_difference,
+                "severity_distribution": severity_difference
+            },
+            "interpretation": {
+                "incident_change": (
+                    "increased" if incident_difference > 0
+                    else "decreased" if incident_difference < 0
+                    else "unchanged"
+                ),
+                "error_change": (
+                    "increased" if error_difference > 0
+                    else "decreased" if error_difference < 0
+                    else "unchanged"
+                ),
+                "cluster_change": (
+                    "increased" if cluster_difference > 0
+                    else "decreased" if cluster_difference < 0
+                    else "unchanged"
+                )
+            }
         }
 
     except HTTPException:
         raise
 
-    except Exception as error:
+    except Exception:
+        traceback.print_exc()
+
         raise HTTPException(
             status_code=500,
-            detail=f"Failed to retrieve analysis report: {str(error)}"
+            detail="Failed to compare analysis reports."
         )
 
     finally:

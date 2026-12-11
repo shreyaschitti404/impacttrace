@@ -1692,3 +1692,138 @@ label:focus-within {
     width: 100%;
   }
 }
+
+.history-filter {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin: 18px 0;
+  color: #94a3b8;
+  font-size: 13px;
+}
+
+.history-filter select {
+  background: #111827;
+  color: #e2e8f0;
+  border: 1px solid #334155;
+  border-radius: 8px;
+  padding: 8px 12px;
+  outline: none;
+}
+
+.history-filter select:focus {
+  border-color: #38bdf8;
+}
+
+.history-filter-count {
+  color: #64748b;
+  font-size: 12px;
+}
+
+.severity-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  padding: 5px 10px;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  border: 1px solid transparent;
+  white-space: nowrap;
+}
+
+.severity-critical {
+  background: #450a0a;
+  color: #fca5a5;
+  border-color: #991b1b;
+}
+
+.severity-high {
+  background: #431407;
+  color: #fdba74;
+  border-color: #9a3412;
+}
+
+.severity-medium {
+  background: #422006;
+  color: #fde047;
+  border-color: #854d0e;
+}
+
+.severity-low {
+  background: #052e16;
+  color: #86efac;
+  border-color: #166534;
+}
+
+.severity-unknown {
+  background: #1e293b;
+  color: #cbd5e1;
+  border-color: #475569;
+}
+
+.severity-reasons {
+  background: #111827;
+  border: 1px solid #334155;
+  border-radius: 12px;
+  padding: 14px 16px;
+  margin-bottom: 20px;
+}
+
+.severity-reasons > strong {
+  color: #e2e8f0;
+  display: block;
+  margin-bottom: 10px;
+  font-size: 13px;
+}
+
+.severity-reasons > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.severity-reasons span {
+  background: #1e293b;
+  color: #cbd5e1;
+  border: 1px solid #334155;
+  border-radius: 20px;
+  padding: 6px 10px;
+  font-size: 11px;
+}
+
+.score-explanation {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  background: #111827;
+  border: 1px solid #263244;
+  border-radius: 10px;
+  padding: 12px;
+  margin-bottom: 14px;
+  font-size: 12px;
+}
+
+.score-explanation strong {
+  width: 100%;
+  color: #e2e8f0;
+}
+
+.score-explanation span {
+  color: #94a3b8;
+}
+
+.history-table-header,
+.history-table-row {
+  grid-template-columns: minmax(150px, 2fr) 0.7fr 0.7fr 0.7fr 0.9fr 1.5fr;
+}
+
+@media (max-width: 900px) {
+  .history-table-header,
+  .history-table-row {
+    min-width: 900px;
+  }
+}
