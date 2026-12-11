@@ -1,11 +1,20 @@
 
-from src.processing.incident_processor import process_incidents, get_error_incidents
+from src.analysis.incident_analyzer import run_analysis
+
 file_path = "data/raw/sample_incidents.csv"
-incidents = process_incidents(file_path)
-print(incidents)
-print("\nTotal incidents:", len(incidents))
-print("\nEvent types:\n", incidents["incidenttype"].value_counts())
-errors = get_error_incidents(incidents)
-print("\nError incidents:")
-print(errors)
-print("\nTotal errors:", len(errors))
+
+result = run_analysis(file_path)
+
+print("\nIMPACTTRACE ANALYSIS REPORT")
+print("=" * 35)
+
+print("Total incidents:", result["total_incidents"])
+print("Total errors:", result["total_errors"])
+print("Total clusters:", result["total_clusters"])
+
+for i, report in enumerate(result["incident_reports"], start=1):
+    print(f"\nIncident Cluster {i}")
+    print("-" * 25)
+
+    for key, value in report.items():
+        print(f"{key}: {value}")

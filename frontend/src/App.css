@@ -1,0 +1,115 @@
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  font-family: Arial, sans-serif;
+  background: #101827;
+  color: #e5e7eb;
+}
+
+.app {
+  min-height: 100vh;
+}
+
+header {
+  padding: 30px 8%;
+  background: #172338;
+  border-bottom: 1px solid #29384f;
+}
+
+header h1 {
+  margin: 0;
+  color: #60a5fa;
+  font-size: 32px;
+}
+
+header p {
+  color: #9ca3af;
+}
+
+main {
+  max-width: 1000px;
+  margin: 35px auto;
+  padding: 0 20px;
+}
+
+.upload-card,
+.report,
+.stat-card {
+  background: #1b293c;
+  border: 1px solid #334155;
+  border-radius: 12px;
+  padding: 25px;
+  margin-bottom: 22px;
+}
+
+input {
+  display: block;
+  margin: 20px 0;
+}
+
+button {
+  background: #2563eb;
+  color: white;
+  padding: 12px 20px;
+  border: none;
+  border-radius: 7px;
+  cursor: pointer;
+}
+
+button:disabled {
+  opacity: 0.6;
+}
+
+.stats {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 20px;
+}
+
+.stat-card span {
+  color: #9ca3af;
+}
+
+.stat-card h2 {
+  color: #60a5fa;
+  font-size: 32px;
+}
+
+.root-event {
+  background: #2d2630;
+  border-left: 4px solid #f87171;
+  padding: 18px;
+  margin-top: 20px;
+}
+
+.impact {
+  margin-top: 20px;
+}
+
+.service-tag {
+  display: inline-block;
+  background: #164e63;
+  color: #a5f3fc;
+  padding: 8px 12px;
+  border-radius: 6px;
+  margin: 5px;
+}
+
+.note {
+  color: #fbbf24;
+  font-size: 13px;
+}
+
+.error {
+  color: #f87171;
+}
+
+@media (max-width: 600px) {
+  .stats {
+    grid-template-columns: 1fr;
+  }
+}
