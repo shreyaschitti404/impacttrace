@@ -1,0 +1,8 @@
+
+timestamp,service,incidenttype,message
+2026-12-10 10:00:00,PaymentService,INFO,Payment request received
+2026-12-10 10:00:05,PaymentService,ERROR,Database connection timeout
+2026-12-10 10:00:07,CheckoutService,ERROR,Payment API unavailable
+2026-12-10 10:00:10,OrderService,ERROR,Checkout request timeout
+2026-12-10 10:00:15,PaymentService,INFO,Payment service recovered
+2026-12-10 10:00:20,CheckoutService,INFO,Checkout service operational
