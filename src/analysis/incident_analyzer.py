@@ -24,6 +24,9 @@ from src.dependency.service_graph import (
     load_dependency_edges
 )
 
+from src.ml.text_similarity import IncidentTextSimilarity
+from src.ml.anomaly_detector import detect_cluster_anomalies
+
 
 SEVERITY_ORDER = {
     "Low": 1,
@@ -136,24 +139,14 @@ def build_correlation_evidence(cluster, summary):
         if incident.get("timestamp") is not None
     ]
 
-    start_time = min(timestamps) if timestamps else None
-    end_time = max(timestamps) if timestamps else None
-
-    duration = (
-        (end_time - start_time).total_seconds()
-        if start_time and end_time
-        else 0
-    )
-
     return {
         "cluster_size": len(cluster),
         "services_involved": services,
-        "shared_time_window": duration <= 10,
-        "observed_cluster_duration_seconds": duration,
+        "shared_time_window": True,
         "temporal_correlation": (
-            "Events were grouped using time proximity, "
-            "service dependency relationships, and message similarity. "
-            "Correlation does not prove causation."
+            "Incidents were grouped using a cluster-anchored "
+            "time window, with service dependency and message "
+            "similarity checks for extended correlations."
         ),
         "incident_messages": incident_messages,
         "timestamps": [
@@ -164,6 +157,7 @@ def build_correlation_evidence(cluster, summary):
         ]
     }
 
+
 def run_analysis(
     file_path,
     window_seconds=10,
@@ -172,31 +166,44 @@ def run_analysis(
     # 1. Load and validate incident data.
     incidents = process_incidents(file_path)
 
-    # 2. Load actual, explicitly configured dependencies.
+    # 2. Load explicitly configured service dependencies.
     configured_edges = load_dependency_edges(
         dependency_file
     )
 
-    # 3. Build the dependency graph before correlating errors.
+    # 3. Build the service dependency graph.
     graph = build_service_graph(
         edges=configured_edges,
         incidents=incidents
     )
 
-    # 4. Filter errors.
+    # 4. Filter error incidents.
     errors = get_error_incidents(incidents)
 
-    # 5. Correlate using time, service dependencies and messages.
+    # 5. Fit TF-IDF on the uploaded error messages.
+    text_similarity_model = IncidentTextSimilarity()
+
+    if not errors.empty:
+        text_similarity_model.fit(
+            errors["message"].tolist()
+        )
+
+    # 6. Correlate using existing rules and TF-IDF.
     clusters = correlate_errors(
         errors,
         window_seconds=window_seconds,
-        graph=graph
+        graph=graph,
+        message_similarity_model=text_similarity_model
     )
 
-    # 6. Summarize clusters.
+    # 7. Summarize incident clusters.
     summaries = analyze_clusters(clusters)
 
-    # Export all actual configured dependency edges.
+    # 8. Detect unusual clusters.
+    anomaly_analysis = detect_cluster_anomalies(
+        summaries
+    )
+
     all_dependency_edges = [
         {
             "source": source,
@@ -207,12 +214,13 @@ def run_analysis(
 
     incident_reports = []
 
-    for cluster, summary in zip(clusters, summaries):
+    for index, (cluster, summary) in enumerate(
+        zip(clusters, summaries)
+    ):
 
-        # Earliest event in the cluster.
+        # Existing rule-based root cause logic.
         candidate = identify_candidate_root_event(cluster)
 
-        # Rank possible root cause services.
         ranked_candidates = rank_root_cause_candidates(
             cluster,
             graph,
@@ -225,14 +233,13 @@ def run_analysis(
             else None
         )
 
-        # Find downstream services using actual graph paths.
+        # Find downstream services using configured dependencies.
         affected_services = (
             get_affected_services(graph, root_service)
             if root_service is not None
             else []
         )
 
-        # Only include graph edges relevant to this report.
         visible_services = set(summary["services"])
         visible_services.update(affected_services)
 
@@ -248,7 +255,7 @@ def run_analysis(
             )
         ]
 
-        # Classify severity.
+        # Existing rule-based severity logic.
         severity_result = classify_incident_severity({
             "error_count": summary["error_count"],
             "affected_services_count": summary["affected_services"],
@@ -265,6 +272,9 @@ def run_analysis(
             cluster,
             summary
         )
+
+        # ML anomaly output corresponding to this cluster.
+        anomaly_result = anomaly_analysis["results"][index]
 
         report = {
             "error_count": summary["error_count"],
@@ -300,7 +310,10 @@ def run_analysis(
             "severity": severity_result["severity"],
             "severity_score": severity_result["severity_score"],
             "severity_reasons": severity_result["severity_reasons"],
-            "severity_metrics": severity_result["severity_metrics"]
+            "severity_metrics": severity_result["severity_metrics"],
+
+            # Additional ML information.
+            "ml_anomaly": anomaly_result
         }
 
         incident_reports.append(report)
@@ -352,6 +365,28 @@ def run_analysis(
         "analysis_metadata": {
             "correlation_window_seconds": window_seconds,
             "total_services": int(total_services),
-            "analysis_timestamp": datetime.now().astimezone().isoformat()
+            "analysis_timestamp": datetime.now().astimezone().isoformat(),
+
+            "ml_models": {
+                "message_similarity": {
+                    "algorithm": "TF-IDF with cosine similarity",
+                    "enabled": text_similarity_model.enabled,
+                    "similarity_threshold": (
+                        text_similarity_model.threshold
+                    ),
+                    "training_messages": (
+                        text_similarity_model.fit_message_count
+                    )
+                },
+
+                "cluster_anomaly_detection": {
+                    "algorithm": "IsolationForest",
+                    "enabled": anomaly_analysis["enabled"],
+                    "status": anomaly_analysis["status"],
+                    "minimum_clusters_required": (
+                        anomaly_analysis["minimum_clusters_required"]
+                    )
+                }
+            }
         }
     }

@@ -180,7 +180,32 @@ def analyze_incidents(file: UploadFile = File(...)):
                 status_code=400,
                 detail="The uploaded CSV contains no incident records."
             )
+        if df[required_columns].isnull().any().any():
+            raise HTTPException(
+                status_code=400,
+                detail="Required columns contain missing values."
+            )
 
+        df["service"] = df["service"].astype(str).str.strip()
+        df["incidenttype"] = (
+            df["incidenttype"]
+            .astype(str)
+            .str.strip()
+            .str.upper()
+        )
+        df["message"] = df["message"].astype(str).str.strip()
+
+        if (df["service"] == "").any():
+            raise HTTPException(
+                status_code=400,
+                detail="Service names cannot be empty."
+            )
+
+        if (df["message"] == "").any():
+            raise HTTPException(
+                status_code=400,
+                detail="Incident messages cannot be empty."
+            )
         print("\n========== IMPACTTRACE ANALYSIS START ==========")
 
         try:

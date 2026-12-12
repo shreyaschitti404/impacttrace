@@ -1,0 +1,10 @@
+
+timestamp,service,incidenttype,message
+2026-12-12 10:00:00,api-gateway,ERROR,Gateway connection timeout
+2026-12-12 10:00:03,auth-service,ERROR,Authentication database connection failed
+2026-12-12 10:00:05,order-service,ERROR,Order request failed due to database timeout
+2026-12-12 10:00:08,payment-service,ERROR,Payment database connection unavailable
+2026-12-12 10:00:12,inventory-service,ERROR,Inventory database request failed
+2026-12-12 10:02:00,frontend,INFO,Page loaded successfully
+2026-12-12 10:03:00,api-gateway,ERROR,Gateway connection timeout
+2026-12-12 10:03:04,auth-service,ERROR,Authentication database connection failed

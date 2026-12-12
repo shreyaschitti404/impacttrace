@@ -1,0 +1,40 @@
+
+timestamp,service,incidenttype,message
+2026-12-12 10:00:00,test-catalog-a,ERROR,Catalog cache lookup failed
+2026-12-12 10:00:05,test-catalog-a,ERROR,Catalog cache unavailable
+
+2026-12-12 10:01:00,test-api-b,ERROR,API request timeout
+2026-12-12 10:01:03,test-auth-b,ERROR,Authentication request failed
+2026-12-12 10:01:06,test-api-b,ERROR,API gateway timeout
+
+2026-12-12 10:02:00,test-api-c,ERROR,API connection refused
+2026-12-12 10:02:03,test-auth-c,ERROR,Authentication service unavailable
+2026-12-12 10:02:06,test-api-c,ERROR,API connection failed
+2026-12-12 10:02:09,test-auth-c,ERROR,Authentication timeout
+
+2026-12-12 10:03:00,test-api-d,ERROR,API database timeout
+2026-12-12 10:03:02,test-auth-d,ERROR,Authentication database error
+2026-12-12 10:03:05,test-order-d,ERROR,Order processing failed
+2026-12-12 10:03:08,test-api-d,ERROR,API database unavailable
+2026-12-12 10:03:10,test-auth-d,ERROR,Authentication connection timeout
+
+2026-12-12 10:04:00,test-payment-e,ERROR,Payment service failure
+2026-12-12 10:04:02,test-order-e,ERROR,Order service failure
+2026-12-12 10:04:05,test-inventory-e,ERROR,Inventory service failure
+2026-12-12 10:04:09,test-payment-e,ERROR,Payment request failed
+2026-12-12 10:04:12,test-payment-e,ERROR,Payment processing unavailable
+2026-12-12 10:04:15,test-payment-e,ERROR,Payment database connection failed
+
+2026-12-12 10:05:00,test-api-f,ERROR,API infrastructure failure
+2026-12-12 10:05:01,test-auth-f,ERROR,Authentication infrastructure failure
+2026-12-12 10:05:02,test-order-f,ERROR,Order infrastructure failure
+2026-12-12 10:05:03,test-inventory-f,ERROR,Inventory infrastructure failure
+2026-12-12 10:05:04,test-payment-f,ERROR,Payment infrastructure failure
+2026-12-12 10:05:05,test-api-f,ERROR,API service unavailable
+2026-12-12 10:05:06,test-auth-f,ERROR,Authentication service unavailable
+2026-12-12 10:05:07,test-order-f,ERROR,Order service unavailable
+2026-12-12 10:05:08,test-inventory-f,ERROR,Inventory service unavailable
+2026-12-12 10:05:09,test-payment-f,ERROR,Payment service unavailable
+2026-12-12 10:05:12,test-api-f,ERROR,API infrastructure failure
+2026-12-12 10:05:15,test-api-f,ERROR,API infrastructure failure
+2026-12-12 10:05:18,test-api-f,ERROR,API infrastructure failure

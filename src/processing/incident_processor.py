@@ -33,15 +33,12 @@ def validate_incidents(incidents):
 
     incidents = incidents.copy()
 
-    # Parse timestamps safely.
     incidents["timestamp"] = pd.to_datetime(
         incidents["timestamp"],
         errors="coerce",
         utc=True
     )
 
-    # Use pandas StringDtype to preserve missing values.
-    # This prevents NaN from becoming the literal string "nan".
     for column in ["service", "incidenttype", "message"]:
         incidents[column] = (
             incidents[column]
@@ -53,7 +50,6 @@ def validate_incidents(incidents):
         incidents["incidenttype"].str.upper()
     )
 
-    # Remove invalid and incomplete records.
     incidents = incidents.dropna(
         subset=[
             "timestamp",
@@ -141,7 +137,8 @@ def _related_to_cluster(
     incident,
     cluster,
     graph,
-    message_similarity_threshold
+    message_similarity_threshold,
+    message_similarity_model=None
 ):
     service = incident["service"]
     message = incident["message"]
@@ -150,9 +147,11 @@ def _related_to_cluster(
         existing_service = existing["service"]
         existing_message = existing["message"]
 
+        # Existing rule: same service.
         if service == existing_service:
             return True
 
+        # Existing rule: connected services.
         if _services_related(
             graph,
             service,
@@ -160,12 +159,21 @@ def _related_to_cluster(
         ):
             return True
 
+        # Existing rule: token-based message similarity.
         if _messages_similar(
             message,
             existing_message,
             threshold=message_similarity_threshold
         ):
             return True
+
+        # Additional ML signal: TF-IDF cosine similarity.
+        if message_similarity_model is not None:
+            if message_similarity_model.is_similar(
+                message,
+                existing_message
+            ):
+                return True
 
     return False
 
@@ -175,7 +183,8 @@ def correlate_errors(
     window_seconds=10,
     graph=None,
     extended_window_multiplier=2,
-    message_similarity_threshold=0.5
+    message_similarity_threshold=0.5,
+    message_similarity_model=None
 ):
     if errors is None or errors.empty:
         return []
@@ -205,8 +214,6 @@ def correlate_errors(
             current_cluster.append(incident)
             continue
 
-        # Measure time from the beginning of the cluster,
-        # rather than only from the immediately previous event.
         cluster_start = current_cluster[0]["timestamp"]
 
         elapsed_from_start = (
@@ -221,7 +228,8 @@ def correlate_errors(
             incident,
             current_cluster,
             graph,
-            message_similarity_threshold
+            message_similarity_threshold,
+            message_similarity_model
         )
 
         extended_related_event = (
