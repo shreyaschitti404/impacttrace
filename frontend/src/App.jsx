@@ -898,13 +898,20 @@ function App() {
 
                             <div style={{ display: "flex", gap: "16px", flexWrap: "wrap", marginBottom: "12px" }}>
                               <span style={{ color: "#94a3b8", fontSize: "12px" }}>
-                                Temporal score: <strong style={{ color: "#38bdf8" }}>
+                               Temporal score: <strong style={{ color: "#38bdf8" }}>
                                   {((candidate.temporal_score ?? 0) * 100).toFixed(1)}%
-                                </strong>
-                              </span>
-                              <span style={{ color: "#94a3b8", fontSize: "12px" }}>
-                                Dependency score: <strong style={{ color: "#a78bfa" }}>
+                            </strong>
+                             </span>
+
+                             <span style={{ color: "#94a3b8", fontSize: "12px" }}>
+                               Dependency score: <strong style={{ color: "#a78bfa" }}>
                                   {((candidate.dependency_score ?? 0) * 100).toFixed(1)}%
+                                </strong>
+                            </span>
+
+                              <span style={{ color: "#94a3b8", fontSize: "12px" }}>
+                                Frequency score: <strong style={{ color: "#fbbf24" }}>
+                                  {((candidate.frequency_score ?? 0) * 100).toFixed(1)}%
                                 </strong>
                               </span>
                             </div>
@@ -912,13 +919,20 @@ function App() {
                             {candidate.score_explanation && (
                               <div className="score-explanation">
                                 <strong>Weighted score breakdown</strong>
+
                                 <span>
                                   Temporal contribution:{" "}
-                                  {(candidate.score_explanation.temporal_contribution * 100).toFixed(1)}%
+                                  {((candidate.score_explanation.temporal_contribution ?? 0) * 100).toFixed(1)}%
                                 </span>
+
                                 <span>
                                   Dependency contribution:{" "}
-                                  {(candidate.score_explanation.dependency_contribution * 100).toFixed(1)}%
+                                  {((candidate.score_explanation.dependency_contribution ?? 0) * 100).toFixed(1)}%
+                                </span>
+
+                                <span>
+                                  Frequency contribution:{" "}
+                                  {((candidate.score_explanation.frequency_contribution ?? 0) * 100).toFixed(1)}%
                                 </span>
                               </div>
                             )}
@@ -959,8 +973,8 @@ function App() {
                       <Icon name="alert" />
                       <p>
                         <strong>Heuristic ranking, not causal confidence.</strong>
-                        Scores combine temporal precedence (60%) and downstream
-                        dependency count (40%). They are ranking scores, not calibrated
+                        Scores combine temporal precedence (45%), downstream dependency reach (35%),
+                        and relative event frequency (20%). These are ranking scores, not calibrated
                         probabilities that a service caused the incident.
                       </p>
                     </div>

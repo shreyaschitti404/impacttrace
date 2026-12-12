@@ -1,0 +1,8 @@
+upstream_service,downstream_service
+api-gateway,auth-service
+api-gateway,order-service
+order-service,payment-service
+order-service,inventory-service
+payment-service,database
+inventory-service,database
+auth-service,database

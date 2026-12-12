@@ -183,7 +183,14 @@ def analyze_incidents(file: UploadFile = File(...)):
 
         print("\n========== IMPACTTRACE ANALYSIS START ==========")
 
-        result = run_analysis(temp_path)
+        try:
+            result = run_analysis(temp_path)
+
+        except ValueError as validation_error:
+            raise HTTPException(
+                status_code=400,
+                detail=str(validation_error)
+            )
 
         print("Analysis pipeline completed.")
 
@@ -193,15 +200,8 @@ def analyze_incidents(file: UploadFile = File(...)):
                 detail="Analysis engine returned an invalid result."
             )
 
-        total_incidents = len(df)
-
-        total_errors = int(
-            (
-                df["incidenttype"]
-                .astype(str)
-                .str.upper() == "ERROR"
-            ).sum()
-        )
+        total_incidents = int(result.get("total_incidents", len(df)))
+        total_errors = int(result.get("total_errors", 0))
 
         total_clusters = result.get("total_clusters", 0)
 

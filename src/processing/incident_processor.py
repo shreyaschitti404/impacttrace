@@ -1,6 +1,8 @@
 
-import pandas as pd
+import re
+
 import networkx as nx
+import pandas as pd
 
 
 def load_incident(file_path):
@@ -15,39 +17,55 @@ def validate_incidents(incidents):
         "message"
     ]
 
-    for column in required_columns:
-        if column not in incidents.columns:
-            raise ValueError(
-                f"Missing required column: {column}"
-            )
+    if incidents is None or incidents.empty:
+        raise ValueError("The incident dataset contains no records.")
 
+    missing_columns = [
+        column
+        for column in required_columns
+        if column not in incidents.columns
+    ]
+
+    if missing_columns:
+        raise ValueError(
+            f"Missing required columns: {', '.join(missing_columns)}"
+        )
+
+    incidents = incidents.copy()
+
+    # Parse timestamps safely.
     incidents["timestamp"] = pd.to_datetime(
         incidents["timestamp"],
         errors="coerce",
         utc=True
     )
 
-    incidents["service"] = (
-        incidents["service"].astype(str).str.strip()
-    )
+    # Use pandas StringDtype to preserve missing values.
+    # This prevents NaN from becoming the literal string "nan".
+    for column in ["service", "incidenttype", "message"]:
+        incidents[column] = (
+            incidents[column]
+            .astype("string")
+            .str.strip()
+        )
 
     incidents["incidenttype"] = (
-        incidents["incidenttype"]
-        .astype(str)
-        .str.strip()
-        .str.upper()
+        incidents["incidenttype"].str.upper()
     )
 
-    incidents["message"] = (
-        incidents["message"].astype(str).str.strip()
-    )
-
+    # Remove invalid and incomplete records.
     incidents = incidents.dropna(
-        subset=["timestamp", "service", "incidenttype", "message"]
+        subset=[
+            "timestamp",
+            "service",
+            "incidenttype",
+            "message"
+        ]
     )
 
     incidents = incidents[
         (incidents["service"] != "")
+        & (incidents["incidenttype"] != "")
         & (incidents["message"] != "")
     ]
 
@@ -55,14 +73,18 @@ def validate_incidents(incidents):
         by="timestamp"
     ).reset_index(drop=True)
 
+    if incidents.empty:
+        raise ValueError(
+            "No valid incident records remain after validation. "
+            "Check timestamps, service names, incident types and messages."
+        )
+
     return incidents
 
 
 def process_incidents(file_path):
     incidents = load_incident(file_path)
-    incidents = validate_incidents(incidents)
-
-    return incidents
+    return validate_incidents(incidents)
 
 
 def get_error_incidents(incidents):
@@ -74,9 +96,14 @@ def get_error_incidents(incidents):
 
 
 def _message_tokens(message):
+    tokens = re.findall(
+        r"\b[a-z0-9_]+\b",
+        str(message).lower()
+    )
+
     return {
-        token.lower().strip(".,:;!?()[]{}")
-        for token in str(message).split()
+        token
+        for token in tokens
         if len(token) > 2
     }
 
@@ -110,6 +137,39 @@ def _services_related(graph, service_a, service_b):
     )
 
 
+def _related_to_cluster(
+    incident,
+    cluster,
+    graph,
+    message_similarity_threshold
+):
+    service = incident["service"]
+    message = incident["message"]
+
+    for existing in cluster:
+        existing_service = existing["service"]
+        existing_message = existing["message"]
+
+        if service == existing_service:
+            return True
+
+        if _services_related(
+            graph,
+            service,
+            existing_service
+        ):
+            return True
+
+        if _messages_similar(
+            message,
+            existing_message,
+            threshold=message_similarity_threshold
+        ):
+            return True
+
+    return False
+
+
 def correlate_errors(
     errors,
     window_seconds=10,
@@ -117,55 +177,63 @@ def correlate_errors(
     extended_window_multiplier=2,
     message_similarity_threshold=0.5
 ):
+    if errors is None or errors.empty:
+        return []
+
     errors = errors.sort_values(
         "timestamp"
     ).reset_index(drop=True)
 
+    window_seconds = max(0, float(window_seconds))
+
+    extended_window_multiplier = max(
+        1.0,
+        float(extended_window_multiplier)
+    )
+
+    message_similarity_threshold = min(
+        1.0,
+        max(0.0, float(message_similarity_threshold))
+    )
+
     clusters = []
     current_cluster = []
 
-    for _, incident in errors.iterrows():
+    for incident in errors.to_dict(orient="records"):
+
         if not current_cluster:
             current_cluster.append(incident)
             continue
 
-        previous = current_cluster[-1]
+        # Measure time from the beginning of the cluster,
+        # rather than only from the immediately previous event.
+        cluster_start = current_cluster[0]["timestamp"]
 
-        time_difference = (
-            incident["timestamp"] - previous["timestamp"]
+        elapsed_from_start = (
+            incident["timestamp"] - cluster_start
         ).total_seconds()
 
-        same_service = (
-            incident["service"] == previous["service"]
+        close_in_time = (
+            elapsed_from_start <= window_seconds
         )
 
-        related_services = _services_related(
+        related_event = _related_to_cluster(
+            incident,
+            current_cluster,
             graph,
-            incident["service"],
-            previous["service"]
+            message_similarity_threshold
         )
-
-        similar_message = _messages_similar(
-            incident["message"],
-            previous["message"],
-            threshold=message_similarity_threshold
-        )
-
-        close_in_time = time_difference <= window_seconds
 
         extended_related_event = (
-            time_difference <= (
+            elapsed_from_start <= (
                 window_seconds * extended_window_multiplier
             )
-            and (
-                same_service
-                or related_services
-                or similar_message
-            )
+            and related_event
         )
 
         if close_in_time or extended_related_event:
             current_cluster.append(incident)
+
         else:
             clusters.append(current_cluster)
             current_cluster = [incident]

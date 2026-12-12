@@ -1,34 +1,135 @@
 
+import csv
+from pathlib import Path
+
 import networkx as nx
+
+
+DEFAULT_DEPENDENCY_FILE = (
+    Path(__file__).resolve().parents[2]
+    / "data"
+    / "service_dependencies.csv"
+)
+
+
+def load_dependency_edges(file_path=None):
+    """
+    Load explicitly configured service dependencies.
+
+    Expected CSV columns:
+    upstream_service,downstream_service
+    """
+
+    path = Path(file_path) if file_path else DEFAULT_DEPENDENCY_FILE
+
+    if not path.exists():
+        return []
+
+    edges = []
+    seen = set()
+
+    with open(path, "r", newline="", encoding="utf-8-sig") as file:
+        reader = csv.DictReader(file)
+
+        required_columns = {
+            "upstream_service",
+            "downstream_service"
+        }
+
+        actual_columns = {
+            column.strip().lower()
+            for column in (reader.fieldnames or [])
+        }
+
+        if not required_columns.issubset(actual_columns):
+            raise ValueError(
+                "Dependency CSV must contain "
+                "'upstream_service' and 'downstream_service' columns."
+            )
+
+        for line_number, row in enumerate(reader, start=2):
+            normalized_row = {
+                str(key).strip().lower(): value
+                for key, value in row.items()
+                if key is not None
+            }
+
+            upstream = str(
+                normalized_row.get("upstream_service") or ""
+            ).strip()
+
+            downstream = str(
+                normalized_row.get("downstream_service") or ""
+            ).strip()
+
+            if not upstream and not downstream:
+                continue
+
+            if not upstream or not downstream:
+                raise ValueError(
+                    f"Invalid dependency at CSV line {line_number}: "
+                    "both service names are required."
+                )
+
+            if upstream == downstream:
+                raise ValueError(
+                    f"Invalid dependency at CSV line {line_number}: "
+                    "a service cannot depend on itself."
+                )
+
+            edge = (upstream, downstream)
+
+            if edge not in seen:
+                edges.append(edge)
+                seen.add(edge)
+
+    return edges
 
 
 def build_service_graph(edges=None, incidents=None):
     graph = nx.DiGraph()
 
-    # Add manually defined dependencies
+    # Add explicitly configured dependencies.
     if edges:
         for edge in edges:
-            if len(edge) >= 2:
-                graph.add_edge(edge[0], edge[1])
+            if not edge or len(edge) < 2:
+                continue
 
-    # Discover services from incident data
+            upstream = str(edge[0]).strip()
+            downstream = str(edge[1]).strip()
+
+            if upstream and downstream and upstream != downstream:
+                graph.add_edge(upstream, downstream)
+
+    # Add services discovered in incident data.
     if incidents is not None:
+
         if hasattr(incidents, "columns"):
-            # Pandas DataFrame
             if "service" in incidents.columns:
-                services = incidents["service"].dropna().unique()
+                services = (
+                    incidents["service"]
+                    .dropna()
+                    .astype(str)
+                    .str.strip()
+                    .unique()
+                )
+
                 for service in services:
-                    graph.add_node(str(service))
+                    if service:
+                        graph.add_node(service)
+
         else:
-            # List of dictionaries or incident objects
             for incident in incidents:
                 if isinstance(incident, dict):
                     service = incident.get("service")
                 else:
                     service = getattr(incident, "service", None)
 
-                if service:
-                    graph.add_node(str(service))
+                if service is not None:
+                    service = str(service).strip()
+
+                    if service:
+                        graph.add_node(service)
 
     return graph
 
@@ -37,26 +138,33 @@ def get_affected_services(graph, root_service):
     if graph is None or root_service not in graph:
         return []
 
-    return list(nx.descendants(graph, root_service))
+    return sorted(nx.descendants(graph, root_service))
 
 
 def get_upstream_services(graph, service):
     if graph is None or service not in graph:
         return []
 
-    return list(nx.ancestors(graph, service))
+    return sorted(nx.ancestors(graph, service))
 
 
 def add_dependency(graph, upstream_service, downstream_service):
     if graph is None:
         graph = nx.DiGraph()
 
-    graph.add_edge(upstream_service, downstream_service)
+    graph.add_edge(
+        str(upstream_service).strip(),
+        str(downstream_service).strip()
+    )
+
     return graph
 
 
 def remove_dependency(graph, upstream_service, downstream_service):
-    if graph is not None and graph.has_edge(upstream_service, downstream_service):
+    if (
+        graph is not None
+        and graph.has_edge(upstream_service, downstream_service)
+    ):
         graph.remove_edge(upstream_service, downstream_service)
 
     return graph
@@ -66,14 +174,14 @@ def get_direct_downstream_services(graph, service):
     if graph is None or service not in graph:
         return []
 
-    return list(graph.successors(service))
+    return sorted(graph.successors(service))
 
 
 def get_direct_upstream_services(graph, service):
     if graph is None or service not in graph:
         return []
 
-    return list(graph.predecessors(service))
+    return sorted(graph.predecessors(service))
 
 
 def get_impact_report(graph, root_service):
@@ -88,9 +196,12 @@ def get_impact_report(graph, root_service):
 
 def export_graph(graph):
     if graph is None:
-        return {"nodes": [], "edges": []}
+        return {
+            "nodes": [],
+            "edges": []
+        }
 
     return {
-        "nodes": list(graph.nodes()),
-        "edges": list(graph.edges())
+        "nodes": sorted(graph.nodes()),
+        "edges": sorted(graph.edges())
     }
